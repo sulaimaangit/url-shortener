@@ -1,0 +1,50 @@
+spring:
+  main:
+    banner-mode: "off"
+  application:
+    name: url-shortener
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/shortener}
+    username: ${DB_USER:shortener}
+    password: ${DB_PASSWORD:}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      # Short, because a redirect can always fall back to the database.
+      timeout: 250ms
+      connect-timeout: 500ms
+  mvc:
+    problemdetails:
+      enabled: true
+
+  task:
+    scheduling:
+      pool:
+        size: 2   # a slow Redis check must not hold up saving the clicks
+
+server:
+  forward-headers-strategy: native   # take the client address from Nginx
+  shutdown: graceful
+
+management:
+  server:
+    port: 8081   # health checks stay off the public port and answer when it is busy
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+shortener:
+  base-url: ${BASE_URL:http://localhost:8080}
+  cache:
+    enabled: true
+    ttl: 1h
+    miss-ttl: 30s
+  limits:
+    enabled: true
+    create: { burst: 10, per-second: 0.5 }
+    read: { burst: 100, per-second: 50 }
