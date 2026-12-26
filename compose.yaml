@@ -1,0 +1,77 @@
+name: url-shortener
+
+x-app: &app
+  build: .
+  image: url-shortener:local
+  restart: unless-stopped
+  mem_limit: 512m
+  environment: &app-environment
+    BASE_URL: ${BASE_URL:-http://localhost:8080}
+    DB_URL: jdbc:postgresql://db:5432/shortener
+    DB_USER: shortener
+    DB_PASSWORD: ${DB_PASSWORD:?copy .env.example to .env first}
+    REDIS_HOST: redis
+    # Only the load tests change these.
+    SHORTENER_CACHE_ENABLED: ${CACHE_ENABLED:-true}
+    SHORTENER_LIMITS_READ_BURST: ${READ_BURST:-100}
+    SHORTENER_LIMITS_READ_PERSECOND: ${READ_PER_SECOND:-50}
+  depends_on:
+    db: { condition: service_healthy }
+    # Not redis: the app must start and work without it.
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fs http://localhost:8081/actuator/health/readiness"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+    start_period: 60s
+    start_interval: 2s
+
+services:
+  nginx:
+    image: nginx:1.31-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    volumes: ["./nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      app-1: { condition: service_healthy }
+      app-2: { condition: service_healthy }
+
+  app-1: *app
+  app-2: *app
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      POSTGRES_DB: shortener
+      POSTGRES_USER: shortener
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [db-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    # Nothing here needs to survive a restart, so nothing is written to disk. When memory is
+    # full, Redis drops whatever has gone unused the longest.
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+
+  # Only runs when asked, see load/
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    volumes: ["./load:/scripts:ro"]
+    environment:
+      TARGET: http://nginx:8080
+
+volumes:
+  db-data:
