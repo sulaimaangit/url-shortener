@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1   # stops Git Bash on Windows from rewriting /scripts
 
 k6() { docker compose run --rm -T "${@:2}" k6 run --quiet "/scripts/$1" 2>&1 | grep -E 'RESULT|level=error'; }
-start() { docker compose up -d --wait 2>/dev/null; }
+start() { docker compose --progress quiet up -d --wait; }
 
 start
 docker compose exec -T db psql -q -U shortener -c \
@@ -25,7 +25,7 @@ done
 CACHE_ENABLED=true start
 k6 redirects.js -e MODE=max -e LABEL=warm-up >/dev/null
 k6 redirects.js -e MODE=rate -e LABEL="redis-stopped-halfway" &
-sleep 11; docker compose stop -t 1 redis 2>/dev/null; wait
+sleep 11; docker compose --progress quiet stop -t 1 redis; wait
 k6 redirects.js -e MODE=rate -e LABEL="redis-down"
 
 unset READ_BURST READ_PER_SECOND
